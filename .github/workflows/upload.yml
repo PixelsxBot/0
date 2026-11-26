@@ -1,0 +1,76 @@
+name: Kick VOD → YouTube
+
+on:
+  workflow_dispatch:
+    inputs:
+      vod_page_url:
+        description: "Kick VOD page URL (e.g. https://kick.com/USER/videos/ULID)"
+        required: false
+        type: string
+      m3u8_url:
+        description: "Direct m3u8 URL (overrides vod_page_url if set)"
+        required: false
+        type: string
+      video_title:
+        description: "YouTube video title"
+        required: true
+        type: string
+      video_description:
+        description: "YouTube video description"
+        required: false
+        type: string
+        default: ""
+      privacy_status:
+        description: "YouTube privacy"
+        required: false
+        type: choice
+        default: "unlisted"
+        options:
+          - private
+          - unlisted
+          - public
+      preferred_quality:
+        description: "Preferred quality (only used if resolving from VOD page)"
+        required: false
+        type: choice
+        default: "1080p"
+        options:
+          - "1080p"
+          - "720p"
+          - "480p"
+          - "360p"
+          - "160p"
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ffmpeg + ffprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Run uploader
+        env:
+          VOD_PAGE_URL: ${{ inputs.vod_page_url }}
+          M3U8_URL: ${{ inputs.m3u8_url }}
+          VIDEO_TITLE: ${{ inputs.video_title }}
+          VIDEO_DESCRIPTION: ${{ inputs.video_description }}
+          PRIVACY_STATUS: ${{ inputs.privacy_status }}
+          PREFERRED_QUALITY: ${{ inputs.preferred_quality }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: npx tsx src/index.ts
