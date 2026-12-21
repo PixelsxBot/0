@@ -1,0 +1,45 @@
+name: Re-auth YouTube (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "Authorization code from consent URL (leave empty on first run to get the URL)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  reauth:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Step 1 — print consent URL
+        if: inputs.code == ''
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+        run: |
+          echo "Open this URL in a browser and approve:"
+          echo "https://accounts.google.com/o/oauth2/v2/auth?client_id=${YOUTUBE_CLIENT_ID}&redirect_uri=http://localhost&response_type=code&scope=https://www.googleapis.com/auth/youtube.upload%20https://www.googleapis.com/auth/youtube.readonly&access_type=offline&prompt=consent"
+          echo ""
+          echo "After approval, the browser redirects to http://localhost/?code=XXXX — copy the value of 'code' from the URL."
+          echo "Then re-run this workflow and paste it into the 'code' input."
+
+      - name: Step 2 — exchange code for refresh token
+        if: inputs.code != ''
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          CODE: ${{ inputs.code }}
+        run: |
+          RESP=$(curl -s -X POST https://oauth2.googleapis.com/token \
+            -d "code=${CODE}" \
+            -d "client_id=${YOUTUBE_CLIENT_ID}" \
+            -d "client_secret=${YOUTUBE_CLIENT_SECRET}" \
+            -d "redirect_uri=http://localhost" \
+            -d "grant_type=authorization_code")
+          RT=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin).get('refresh_token',''))")
+          if [ -z "$RT" ]; then
+            echo "No refresh_token in response. Full response:"; echo "$RESP"; exit 1
+          fi
+          echo "New refresh token (copy this into YOUTUBE_REFRESH_TOKEN secret):"
+          echo "$RT"
