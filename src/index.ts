@@ -2,8 +2,7 @@ import { getRecentVods, type Vod } from "./kick-get-vods";
 import { getM3u8 } from "./kick-get-m3u8";
 import { uploadVod } from "./upload-vod";
 import { loadState, saveState, type State } from "./state";
-import { buildTitle, buildDescription } from "./format";
-import { google } from "googleapis";
+import { buildTitle, buildDescription, formatDateAndTime } from "./format";
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -41,68 +40,77 @@ async function main() {
 
   console.log(`🚀 Kick auto-uploader — streamer=${slug} quality=${preferredQuality} privacy=${privacyStatus} dryRun=${dryRun}`);
 
-  const state: State = await loadState(slug);
-  console.log(`📦 State: ${Object.keys(state.seen).length} seen, ${state.uploads.length} uploaded`);
+  // 1. Refresh-token health check FIRST — fail fast before any work.
+  console.log("\n🔑 Checking YouTube refresh token...");
+  const health = await checkRefreshTokenHealth();
+  if (!health.ok) {
+    console.error(`❌ Refresh token check FAILED: ${health.detail}`);
+    console.error("Run the 'Re-auth YouTube (manual)' workflow to mint a new refresh token, then update YOUTUBE_REFRESH_TOKEN.");
+    process.exit(1);
+  }
+  console.log(`✅ Refresh token healthy: ${health.detail}`);
 
+  // 2. Load state
+  const state: State = await loadState(slug);
+  const uploadedDates = new Set(state.uploads.map((u) => u.date));
+  console.log(`\n📦 State: ${Object.keys(state.seen).length} seen dates, ${state.uploads.length} uploaded records (${uploadedDates.size} distinct dates)`);
+
+  // 3. Fetch VOD list
   const vods = await getRecentVods(slug);
 
-  // Record any previously-unseen ULIDs (including live ones — we don't want to
-  // re-discover them later if they disappear from the page before they end).
+  // 4. Update seen map (Austin date -> UUID), record newly-seen dates
   let newSeen = 0;
   for (const v of vods) {
-    if (!state.seen[v.id]) {
-      state.seen[v.id] = new Date().toISOString();
+    const { ymd } = formatDateAndTime(v.startTime);
+    if (!state.seen[ymd]) {
+      state.seen[ymd] = v.uuid;
       newSeen++;
+    } else if (state.seen[ymd] !== v.uuid) {
+      // UUID changed for same date — refresh the pointer, don't count as new
+      state.seen[ymd] = v.uuid;
     }
   }
-  console.log(`🆕 ${newSeen} new VOD(s) added to seen set`);
+  console.log(`🆕 ${newSeen} new date(s) added to seen map`);
 
-  const uploadedIds = new Set(state.uploads.map((u) => u.ulid));
-
-  // Candidates: ended, complete, not yet uploaded. Newest first (the list is already sorted).
-  const candidates = vods.filter(
-    (v) => !v.isLive && v.durationSec > 0 && !uploadedIds.has(v.id),
-  );
+  // 5. Candidates: ended, duration > 0, Austin date not already uploaded
+  const candidates: Array<Vod & { austinDate: string }> = [];
+  for (const v of vods) {
+    const { ymd } = formatDateAndTime(v.startTime);
+    if (v.isLive) continue;
+    if (v.durationSec <= 0) continue;
+    if (uploadedDates.has(ymd)) continue;
+    candidates.push({ ...v, austinDate: ymd });
+  }
   console.log(`🎯 ${candidates.length} candidate(s) ready to upload`);
 
   if (candidates.length === 0) {
-    console.log("Nothing to upload. Exiting cleanly.");
-    await saveState(state);   // persist seen set even when nothing uploaded
-    const health = await checkRefreshTokenHealth();
-    if (!health.ok) {
-      console.error(`❌ Refresh token check FAILED: ${health.detail}`);
-      console.error("Run the 'Re-auth YouTube (manual)' workflow to mint a new refresh token.");
-      process.exit(1);
-    }
-    console.log(`✅ Refresh token check: ${health.detail}`);
+    console.log("Nothing to upload.");
+    if (!dryRun) await saveState(state);
     return;
   }
 
-  // Hard cap: one VOD per run by default (a streamer uploads ~1 VOD/day; 3h cron
-  // means at most 1 candidate per day in practice, but if the workflow was down
-  // for a while there might be several. Cap to avoid multi-hour runs.)
   const MAX_PER_RUN = 1;
   const toUpload = candidates.slice(0, MAX_PER_RUN);
 
   for (const vod of toUpload) {
-    const vodUrl = `https://kick.com/${slug}/videos/${vod.id}`;
-
+    const vodUrl = `https://kick.com/${slug}/videos/${vod.uuid}`;
     const title = buildTitle({
       displayName: vod.displayName,
       quality: preferredQuality,
       startTimeIso: vod.startTime,
     });
-
     const description = buildDescription({
       startTimeIso: vod.startTime,
       durationSec: vod.durationSec,
       vodUrl,
     });
 
-    console.log(`\n═══ VOD ${vod.id} ═══`);
-    console.log(`  Start   : ${vod.startTime} (duration ${vod.durationSec}s)`);
-    console.log(`  Title   : ${title}`);
-    console.log(`  Desc    :\n${description}`);
+    console.log(`\n═══ Candidate: Austin date ${vod.austinDate} ═══`);
+    console.log(`  Kick UUID : ${vod.uuid}`);
+    console.log(`  Start UTC : ${vod.startTime}`);
+    console.log(`  Duration  : ${vod.durationSec}s`);
+    console.log(`  Title     : ${title}`);
+    console.log(`  Desc      :\n${description}`);
 
     if (dryRun) {
       console.log("  (dry run — skipping upload)");
@@ -121,12 +129,12 @@ async function main() {
       youtubeClientId: requireEnv("YOUTUBE_CLIENT_ID"),
       youtubeClientSecret: requireEnv("YOUTUBE_CLIENT_SECRET"),
       youtubeRefreshToken: requireEnv("YOUTUBE_REFRESH_TOKEN"),
-      durationSeconds: vod.durationSec,   // skip ffprobe — we already know it
+      durationSeconds: vod.durationSec,
     });
 
     for (const p of result.parts) {
       state.uploads.push({
-        ulid: vod.id,
+        date: vod.austinDate,
         videoId: p.videoId,
         videoUrl: p.videoUrl,
         title: p.title,
@@ -134,19 +142,10 @@ async function main() {
       });
       console.log(`🎉 Uploaded part ${p.part}/${p.totalParts}: ${p.videoUrl}`);
     }
-    await saveState(state);   // persist after each VOD
+    await saveState(state);
   }
 
-  // Refresh-token health check at end of run
-  const health = await checkRefreshTokenHealth();
-  if (!health.ok) {
-    console.error(`❌ Refresh token check FAILED: ${health.detail}`);
-    console.error("Run the 'Re-auth YouTube (manual)' workflow to mint a new refresh token.");
-    process.exit(1);
-  }
-  console.log(`✅ Refresh token check: ${health.detail}`);
-
-  console.log(`\n🏁 Run complete. Total uploads on record: ${state.uploads.length}`);
+  console.log(`\n🏁 Run complete. Total upload records: ${state.uploads.length}`);
 }
 
 main().catch((err) => {
