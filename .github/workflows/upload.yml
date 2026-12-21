@@ -28,7 +28,7 @@ on:
         options: ["false", "true"]
   schedule:
     - cron: "0 */3 * * *"
-
+#fix  
 concurrency:
   group: kick-vod-auto-${{ github.ref }}
   cancel-in-progress: false
