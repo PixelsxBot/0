@@ -60,7 +60,7 @@ jobs:
           STREAMER_SLUG: ${{ inputs.streamer_slug || 'asmongold' }}
           PREFERRED_QUALITY: ${{ inputs.preferred_quality || '1080p' }}
           PRIVACY_STATUS: ${{ inputs.privacy_status || 'unlisted' }}
-          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          DRY_RUN: ${{ inputs.dry_run || 'true' }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
