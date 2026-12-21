@@ -55,8 +55,15 @@ async function main() {
   const uploadedDates = new Set(state.uploads.map((u) => u.date));
   console.log(`\n📦 State: ${Object.keys(state.seen).length} seen dates, ${state.uploads.length} uploaded records (${uploadedDates.size} distinct dates)`);
 
-  // 3. Fetch VOD list
-  const vods = await getRecentVods(slug);
+  // 3. Fetch VOD list — failure here is a hard failure (exit 1 → email).
+  let vods: Vod[];
+  try {
+    vods = await getRecentVods(slug);
+  } catch (err: any) {
+    console.error(`\n❌ VOD discovery failed: ${err.message}`);
+    console.error("All fetch methods failed. Re-run this workflow to retry; if it fails repeatedly, check Kick API availability.");
+    process.exit(1);
+  }
 
   // 4. Update seen map (Austin date -> UUID), record newly-seen dates
   let newSeen = 0;
