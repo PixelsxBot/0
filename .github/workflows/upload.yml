@@ -1,50 +1,43 @@
-name: Kick VOD → YouTube
+name: Kick VOD → YouTube (auto)
 
 on:
   workflow_dispatch:
     inputs:
-      vod_page_url:
-        description: "Kick VOD page URL (e.g. https://kick.com/USER/videos/ULID)"
+      streamer_slug:
+        description: "Kick streamer slug (default: asmongold)"
         required: false
+        default: "asmongold"
         type: string
-      m3u8_url:
-        description: "Direct m3u8 URL (overrides vod_page_url if set)"
+      preferred_quality:
+        description: "Preferred quality"
         required: false
-        type: string
-      video_title:
-        description: "YouTube video title"
-        required: true
-        type: string
-      video_description:
-        description: "YouTube video description"
-        required: false
-        type: string
-        default: ""
+        default: "1080p"
+        type: choice
+        options: ["1080p", "720p", "480p", "360p", "160p"]
       privacy_status:
         description: "YouTube privacy"
         required: false
-        type: choice
         default: "unlisted"
-        options:
-          - private
-          - unlisted
-          - public
-      preferred_quality:
-        description: "Preferred quality (only used if resolving from VOD page)"
-        required: false
         type: choice
-        default: "1080p"
-        options:
-          - "1080p"
-          - "720p"
-          - "480p"
-          - "360p"
-          - "160p"
+        options: ["private", "unlisted", "public"]
+      dry_run:
+        description: "Dry run (discover only, no upload)"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+  schedule:
+    - cron: "0 */3 * * *"
+
+concurrency:
+  group: kick-vod-auto-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   upload:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -64,13 +57,13 @@ jobs:
 
       - name: Run uploader
         env:
-          VOD_PAGE_URL: ${{ inputs.vod_page_url }}
-          M3U8_URL: ${{ inputs.m3u8_url }}
-          VIDEO_TITLE: ${{ inputs.video_title }}
-          VIDEO_DESCRIPTION: ${{ inputs.video_description }}
-          PRIVACY_STATUS: ${{ inputs.privacy_status }}
-          PREFERRED_QUALITY: ${{ inputs.preferred_quality }}
+          STREAMER_SLUG: ${{ inputs.streamer_slug || 'asmongold' }}
+          PREFERRED_QUALITY: ${{ inputs.preferred_quality || '1080p' }}
+          PRIVACY_STATUS: ${{ inputs.privacy_status || 'unlisted' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          GH_PAT_GIST: ${{ secrets.GH_PAT_GIST }}
+          STATE_GIST_ID: ${{ secrets.STATE_GIST_ID }}
         run: npx tsx src/index.ts
