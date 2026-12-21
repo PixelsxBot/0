@@ -23,7 +23,7 @@ on:
       dry_run:
         description: "Dry run (discover only, no upload)"
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options: ["false", "true"]
   schedule:
