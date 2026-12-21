@@ -2,16 +2,18 @@ const GH_PAT = process.env.GH_PAT_GIST!;
 const GIST_ID = process.env.STATE_GIST_ID!;
 const FILENAME = "state.json";
 
+export type UploadRecord = {
+  date: string;          // Austin date, YYYY-MM-DD
+  videoId: string;       // YouTube video ID
+  videoUrl: string;
+  title: string;
+  uploadedAt: string;
+};
+
 export type State = {
   streamer: string;
-  seen: Record<string, string>;           // ulid -> first-seen ISO
-  uploads: Array<{
-    ulid: string;
-    videoId: string;
-    videoUrl: string;
-    title: string;
-    uploadedAt: string;
-  }>;
+  seen: Record<string, string>;       // Austin date -> Kick VOD UUID
+  uploads: UploadRecord[];
 };
 
 export async function loadState(defaultStreamer: string): Promise<State> {
@@ -27,7 +29,6 @@ export async function loadState(defaultStreamer: string): Promise<State> {
   if (!file) {
     return { streamer: defaultStreamer, seen: {}, uploads: [] };
   }
-  // Truncated files come back with `truncated: true` and a raw_url
   const content: string = file.truncated
     ? await (await fetch(file.raw_url)).text()
     : file.content;
@@ -42,7 +43,15 @@ export async function loadState(defaultStreamer: string): Promise<State> {
 }
 
 export async function saveState(state: State): Promise<void> {
+  const distinctDates = new Set(state.uploads.map((u) => u.date)).size;
+  const description =
+    `state: ${Object.keys(state.seen).length} seen / ` +
+    `${state.uploads.length} uploads / ` +
+    `${distinctDates} distinct dates / ` +
+    `last change ${new Date().toISOString()}`;
+
   const body = {
+    description,
     files: {
       [FILENAME]: { content: JSON.stringify(state, null, 2) },
     },
