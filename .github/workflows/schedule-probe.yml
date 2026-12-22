@@ -1,8 +1,9 @@
+#not working
 name: Schedule probe
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/6 * * * *"
   workflow_dispatch:
 
 jobs:
