@@ -1,3 +1,4 @@
+#not working
 name: Kick VOD → YouTube (auto)
 
 on:
@@ -27,7 +28,7 @@ on:
         type: choice
         options: ["false", "true"]
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/6 * * * *"
 
 concurrency:
   group: kick-vod-auto-${{ github.ref }}
@@ -60,7 +61,7 @@ jobs:
           STREAMER_SLUG: ${{ inputs.streamer_slug || 'asmongold' }}
           PREFERRED_QUALITY: ${{ inputs.preferred_quality || '1080p' }}
           PRIVACY_STATUS: ${{ inputs.privacy_status || 'unlisted' }}
-          DRY_RUN: ${{ inputs.dry_run || 'true' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
